@@ -10,6 +10,7 @@ type Pedido = {
   texto: string
   mid?: string
   nome?: string
+  usuario?: string
   tipo?: "eco"
   historico?: Array<{ role: "user" | "assistant"; content: string }>
 }

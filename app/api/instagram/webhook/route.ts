@@ -651,6 +651,7 @@ export async function POST(request: NextRequest) {
                         texto: event.message.text,
                         mid: event.message.mid,
                         nome: perfil?.name || perfil?.username || "",
+                        usuario: perfil?.username || "",
                         historico,
                       })
                       if (respostas.length) await sendSenderAction(user.access_token, senderId, "mark_seen")
