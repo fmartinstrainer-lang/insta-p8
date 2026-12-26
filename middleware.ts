@@ -2,7 +2,8 @@ import { type NextRequest, NextResponse } from "next/server"
 import { AUTH_COOKIE, verifySession } from "@/lib/auth-cookie"
 
 // Rotas abertas: o webhook (protegido pela assinatura da Meta), o retorno do login e a política de privacidade.
-const PUBLIC_PATHS = ["/api/instagram/webhook", "/api/instagram/callback", "/privacy"]
+// /api/clara/send é protegida pela chave CLARA_KEY dentro da própria rota.
+const PUBLIC_PATHS = ["/api/instagram/webhook", "/api/instagram/callback", "/api/clara/send", "/privacy"]
 
 function isPublic(pathname: string) {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"))

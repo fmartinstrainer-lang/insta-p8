@@ -16,6 +16,7 @@ import {
   buildFollowGateCard,
 } from "@/lib/instagram-api"
 import { generateAIReply } from "@/lib/ai-reply"
+import { claraLigada, perguntarClara } from "@/lib/clara"
 import { bumpUnlockAttempt, clearUnlockAttempts, unlockKey } from "@/lib/unlock-tracking"
 
 const WEBHOOK_VERIFY_TOKEN = process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN
@@ -204,6 +205,14 @@ export async function POST(request: NextRequest) {
     const supabase = await getSupabaseServerClient()
 
     for (const entry of body.entry) {
+      // Clara: o que a agência envia pelo Instagram (app ou automação) entra na memória dela
+      if (entry.messaging && claraLigada()) {
+        for (const event of entry.messaging) {
+          if (event.message?.is_echo && event.message?.text && event.recipient?.id) {
+            await perguntarClara({ id: String(event.recipient.id), texto: event.message.text, mid: event.message.mid, tipo: "eco" })
+          }
+        }
+      }
       // Skip pure system events (echo / read / delivery)
       if (entry.messaging) {
         const isSystemEvent = entry.messaging.every(
@@ -615,6 +624,54 @@ export async function POST(request: NextRequest) {
                       match = dmAutomations.find(
                         (a) => a.trigger_type === "keyword" && keywordMatches(a.trigger_value, triggerValue),
                       )
+                    }
+
+                    if (!match && claraLigada() && triggerType !== "postback" && event.message?.text) {
+                      // Clara da nuvem: mensagem do Direct sem palavra de automação vai para ela
+                      console.log(`[webhook] Clara: DM de ${senderId}`)
+                      const conv = await incomingSaved
+                      const { data: recentMessages } = conv
+                        ? await supabase
+                            .from("messages")
+                            .select("content, is_from_instagram")
+                            .eq("conversation_id", conv.id)
+                            .order("created_at", { ascending: false })
+                            .limit(10)
+                        : { data: [] }
+                      const historico = (recentMessages || []).reverse().map((message: any) => ({
+                        role: message.is_from_instagram ? ("user" as const) : ("assistant" as const),
+                        content: message.content,
+                      }))
+                      const perfil = await fetchProfile(user.access_token, senderId)
+                      const respostas = await perguntarClara({
+                        id: senderId,
+                        texto: event.message.text,
+                        mid: event.message.mid,
+                        nome: perfil?.name || perfil?.username || "",
+                        historico,
+                      })
+                      if (respostas.length) await sendSenderAction(user.access_token, senderId, "mark_seen")
+                      for (const texto of respostas.slice(0, 4)) {
+                        await sendSenderAction(user.access_token, senderId, "typing_on")
+                        const result = await sendTextDM(user.access_token, { id: senderId }, texto.slice(0, 1000))
+                        if (result?.ok && conv) {
+                          try {
+                            await supabase.from("messages").insert({
+                              id: `mid_clara_${Date.now()}_${Math.random()}`,
+                              conversation_id: conv.id,
+                              user_id: user.id,
+                              sender_id: user.business_account_id,
+                              sender_username: user.username,
+                              content: texto,
+                              is_from_instagram: false,
+                            })
+                          } catch (e) {
+                            console.error("[webhook] Failed to save Clara reply", e)
+                          }
+                        }
+                        await sleep(600)
+                      }
+                      continue
                     }
 
                     if (!match) {
