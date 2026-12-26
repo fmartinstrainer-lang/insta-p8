@@ -630,11 +630,14 @@ export async function POST(request: NextRequest) {
                       // Clara da nuvem: mensagem do Direct sem palavra de automação vai para ela
                       console.log(`[webhook] Clara: DM de ${senderId}`)
                       const conv = await incomingSaved
+                      // Só a conversa das últimas 24 horas vai como contexto: mensagem antiga não é pedido de agora.
+                      const desde = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
                       const { data: recentMessages } = conv
                         ? await supabase
                             .from("messages")
                             .select("content, is_from_instagram")
                             .eq("conversation_id", conv.id)
+                            .gte("created_at", desde)
                             .order("created_at", { ascending: false })
                             .limit(10)
                         : { data: [] }
